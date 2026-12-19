@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="AIE-A Section Portal - lab timetables, subject PPTs, PDF notes and study materials for CSE-AIE 1st Year, 2nd Semester." />
+    <title>AIE-A Section Portal</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- ================= HEADER ================= -->
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M3 12h4l2-4 3 8 2-4h7" />
+              <circle cx="3" cy="12" r="1.2" fill="currentColor" />
+              <circle cx="21" cy="12" r="1.2" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>CSE-AIE</strong>
+            <small>AIE-A Section Portal</small>
+          </span>
+        </a>
+
+        <button class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle menu">
+          <span></span><span></span><span></span>
+        </button>
+
+        <nav id="site-nav" class="site-nav" aria-label="Main navigation">
+          <a href="#home">Home</a>
+          <a href="#timetable">Timetable</a>
+          <a href="#subjects">Subjects</a>
+          <a href="#all-materials">All Materials</a>
+          <a href="#about">About</a>
+          <a class="btn small primary" href="#admin/login">Admin Login</a>
+        </nav>
+      </div>
+    </header>
+
+    <div id="demo-banner" class="config-banner" hidden>
+      <strong>Demo mode:</strong> Firebase is not configured yet. Sample data is shown, and uploads and admin login are disabled.
+      Fill in your details in <code>script.js</code> (see the setup steps).
+    </div>
+
+    <main>
+      <!-- ================= HOME VIEW ================= -->
+      <div id="view-home">
+        <section id="home" class="hero">
+          <svg class="circuit" viewBox="0 0 1200 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+            <g fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M0 80 H220 L260 120 H520 L560 80 H800" />
+              <path d="M0 220 H140 L180 260 H420 V340 H640" />
+              <path d="M1200 60 H960 L920 100 H760 V200 H640" />
+              <path d="M1200 300 H1030 L990 340 H860 L820 380 H700" />
+              <path d="M120 500 V400 L160 360 H340" />
+              <path d="M1000 500 V430 L960 390 H880" />
+            </g>
+            <g fill="currentColor">
+              <circle cx="220" cy="80" r="4" /><circle cx="520" cy="120" r="4" />
+              <circle cx="140" cy="220" r="4" /><circle cx="420" cy="260" r="4" />
+              <circle cx="640" cy="340" r="5" /><circle cx="960" cy="60" r="4" />
+              <circle cx="760" cy="200" r="4" /><circle cx="1030" cy="300" r="4" />
+            </g>
+          </svg>
+          <div class="container hero-content">
+            <span class="badge"><span class="pulse-dot" aria-hidden="true"></span>No Login Required for Students</span>
+            <h1>Welcome to AIE-A Student Portal</h1>
+            <p class="hero-sub">Access your semester PDFs and PPTs easily.</p>
+            <div class="hero-actions">
+              <a href="#subjects" class="btn primary">Browse Subjects</a>
+              <a href="#timetable" class="btn ghost">View Timetable</a>
+            </div>
+          </div>
+        </section>
+
+        <section id="subjects" class="section">
+          <div class="container">
+            <header class="section-head">
+              <h2>Subjects</h2>
+              <p>Pick a subject to find its PPTs, PDF notes and lab materials.</p>
+            </header>
+            <div id="subjects-grid" class="grid subject-grid"></div>
+          </div>
+        </section>
+
+        <section id="announcements" class="section">
+          <div class="container">
+            <header class="section-head">
+              <h2>Announcements</h2>
+              <p>Newly uploaded PPTs and timetable updates appear here.</p>
+            </header>
+            <div id="announcements-list" class="announcement-list"></div>
+          </div>
+        </section>
+
+        <section id="timetable" class="section">
+          <div class="container">
+            <header class="section-head">
+              <h2>Timetable</h2>
+              <p>The full semester timetable for AIE-A.</p>
+            </header>
+            <div id="timetable-file"></div>
+          </div>
+        </section>
+
+        <section id="calendar" class="section">
+          <div class="container">
+            <header class="section-head">
+              <h2>Academic Calendar</h2>
+              <p>The academic calendar for this semester.</p>
+            </header>
+            <div id="calendar-file"></div>
+          </div>
+        </section>
+
+        <section id="home-materials" class="section">
+          <div class="container">
+            <header class="section-head">
+              <h2>Recent Materials</h2>
+              <p>The latest PPTs and PDFs uploaded for your section.</p>
+            </header>
+            <div class="card" id="recent-list"></div>
+          </div>
+        </section>
+
+        <section id="links" class="section">
+          <div class="container">
+            <header class="section-head">
+              <h2>View Links</h2>
+              <p>Faculty, college and study websites.</p>
+            </header>
+            <div id="links-list"></div>
+          </div>
+        </section>
+
+        <section id="about" class="section">
+          <div class="container">
+            <header class="section-head">
+              <h2>About this portal</h2>
+              <p>A free study portal for the AIE-A section.</p>
+            </header>
+            <div class="about-grid">
+              <div class="card about-feature">
+                <span class="about-icon" aria-hidden="true">🔓</span>
+                <h3>No login for students</h3>
+                <p>Open any subject, then view or download its files at any time.</p>
+              </div>
+              <div class="card about-feature">
+                <span class="about-icon" aria-hidden="true">🛡️</span>
+                <h3>Only the admin uploads</h3>
+                <p>The section admin is the only one who can add or change files, announcements and links.</p>
+              </div>
+              <div class="card about-feature">
+                <span class="about-icon" aria-hidden="true">📱</span>
+                <h3>Works on any device</h3>
+                <p>Use the portal on a phone, tablet or computer.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ================= SUBJECT VIEW ================= -->
+      <div id="view-subject" hidden>
+        <div id="subject-view"></div>
+      </div>
+
+      <!-- ================= ADMIN LOGIN VIEW ================= -->
+      <div id="view-login" hidden>
+        <div class="login-page">
+          <div class="card login-card">
+            <span class="login-icon" aria-hidden="true">🔐</span>
+            <h1>Admin Login</h1>
+            <p class="muted">Only the admin can log in.</p>
+            <div id="login-notice" class="notice warning" hidden>
+              Admin login is disabled until Firebase and the admin UID are set in script.js.
+            </div>
+            <form id="form-login" class="form">
+              <label>
+                <span>Email (username)</span>
+                <input type="email" name="email" autocomplete="username" required />
+              </label>
+              <label>
+                <span>Password</span>
+                <div class="password-field">
+                  <input type="password" name="password" id="login-password" autocomplete="current-password" required />
+                  <button type="button" id="toggle-password" class="password-toggle" aria-label="Show password">View</button>
+                </div>
+              </label>
+              <button type="submit" class="btn primary block">Log in</button>
+            </form>
+            <div class="forgot-wrap">
+              <button type="button" id="forgot-password" class="btn ghost block">Forgot password?</button>
+              <p class="muted small-note">The reset link goes to your admin email. Check spam too.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= ADMIN DASHBOARD VIEW ================= -->
+      <div id="view-admin" hidden>
+        <div id="admin-view"></div>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>AIE-A Section Portal</strong>
+          <p class="footer-quote">"Learn today, lead tomorrow."</p>
+        </div>
+        <div class="muted footer-credit">
+          <p>Amrita Vishwa Vidyapeetham</p>
+          <p>Created by Lokii</p>
+        </div>
+      </div>
+    </footer>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- Firebase is loaded from Google's CDN inside script.js, so open this site through a local server (see instructions). -->
+    <script type="module" src="script.js"></script>
+  </body>
+</html>

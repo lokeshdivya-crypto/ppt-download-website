@@ -1,0 +1,76 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ONE admin account only (the UID of your admin user in Firebase Authentication).
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == 'PdMzef2a8ZcCMDYWojpRWFTdHww2';
+    }
+
+    function hasText(field, maxLen) {
+      return request.resource.data[field] is string
+        && request.resource.data[field].size() > 0
+        && request.resource.data[field].size() <= maxLen;
+    }
+
+    // Subjects: anyone can read; only the admin can add, edit or delete.
+    match /subjects/{subjectId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && hasText('code', 20)
+        && hasText('name', 120);
+      allow delete: if isAdmin();
+    }
+
+    // Uploaded file details (name, subject, version, piece count).
+    match /materials/{materialId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && hasText('fileName', 255)
+        && hasText('subjectId', 100)
+        && request.resource.data.category in ['ppt', 'notes', 'lab', 'docs', 'timetable', 'calendar'];
+      allow delete: if isAdmin();
+    }
+
+    // The file contents, split into pieces of about 600 KB (base64 text).
+    // Students can read (so they can download); only the admin can write or delete.
+    match /materialChunks/{chunkId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.data is string
+        && request.resource.data.data.size() <= 900000;
+      allow delete: if isAdmin();
+    }
+
+    // Weekly lab timetable rows.
+    match /timetable/{rowId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && hasText('day', 20)
+        && hasText('subjectCode', 20)
+        && hasText('labTiming', 60);
+      allow delete: if isAdmin();
+    }
+
+    // Announcements shown on the homepage.
+    match /announcements/{announcementId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && hasText('title', 150)
+        && hasText('body', 2000);
+      allow delete: if isAdmin();
+    }
+
+    match /links/{linkId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && hasText('title', 120)
+        && hasText('url', 500)
+        && request.resource.data.url.matches('https?://.*');
+      allow delete: if isAdmin();
+    }
+
+    // Anything not matched above is denied by default.
+  }
+}
