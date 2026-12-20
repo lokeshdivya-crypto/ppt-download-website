@@ -224,6 +224,8 @@ async function readFile(material) {
 
 const fileFields = (file) => ({ fileName: file.name, fileType: fileTypeOf(file.name), fileSize: file.size });
 
+const scriptCache = {};
+
 const api = {
   async subjects() {
     if (!CONFIGURED) return demo.subjects;
@@ -307,17 +309,62 @@ const api = {
     await deleteDoc(doc(db, "materials", material.id));
   },
 
-  // Opens a PDF or image in a browser tab. Word, Excel and PowerPoint files can't be previewed in a browser.
+  // Loads a free browser helper script once (used only when a Word or Excel file is previewed).
+  loadScript(src) {
+    if (!scriptCache[src]) {
+      scriptCache[src] = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = () => {
+          delete scriptCache[src];
+          reject(new Error("Could not load the preview tool. Check your internet connection and try again."));
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return scriptCache[src];
+  },
+
+  // Converts a .docx or .xlsx into a readable HTML page. Returns null for other types.
+  async officeHtml(material, blob) {
+    const name = material.fileName.toLowerCase();
+    const bytes = await blob.arrayBuffer();
+    let body;
+    if (name.endsWith(".docx")) {
+      await api.loadScript("https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js");
+      body = (await window.mammoth.convertToHtml({ arrayBuffer: bytes })).value;
+    } else if (name.endsWith(".xlsx")) {
+      await api.loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js");
+      const wb = window.XLSX.read(bytes, { type: "array" });
+      body = wb.SheetNames
+        .map((sheetName) => `<h2>${esc(sheetName)}</h2>` + window.XLSX.utils.sheet_to_html(wb.Sheets[sheetName]))
+        .join("");
+    } else {
+      return null;
+    }
+    const page = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(material.fileName)}</title>` +
+      `<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;line-height:1.5}` +
+      `table{border-collapse:collapse;margin:12px 0}td,th{border:1px solid #ccc;padding:4px 8px}img{max-width:100%}</style>` +
+      `</head><body>${body}</body></html>`;
+    return new Blob([page], { type: "text/html" });
+  },
+
+  // Opens a PDF, image, Word (.docx) or Excel (.xlsx) file in a browser tab.
   async openMaterial(id, win) {
     requireConfig();
     const snap = await getDoc(doc(db, "materials", id));
     if (!snap.exists()) throw new Error("This file no longer exists.");
     const material = { ...snap.data(), id };
     const blob = await readFile(material);
+    let previewBlob = blob;
     if (blob.type !== "application/pdf" && !blob.type.startsWith("image/")) {
-      throw new Error("Preview is not available for this file type. Use Download instead.");
+      previewBlob = await api.officeHtml(material, blob);
+      if (!previewBlob) {
+        throw new Error("Preview is not available for this file type. Use Download instead.");
+      }
     }
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(previewBlob);
     win.location.href = url;
     setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
   },
