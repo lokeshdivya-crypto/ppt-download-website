@@ -9,7 +9,7 @@ import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import {
-  getFirestore, collection, getDocs, getDoc, addDoc, setDoc, updateDoc, deleteDoc, doc,
+  initializeFirestore, collection, getDocs, getDoc, addDoc, setDoc, updateDoc, deleteDoc, doc,
   query, where, serverTimestamp, writeBatch,
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
@@ -68,7 +68,8 @@ let auth = null, db = null;
 if (CONFIGURED) {
   const app = initializeApp(FIREBASE_CONFIG);
   auth = getAuth(app);
-  db = getFirestore(app);
+  // Long polling works on more mobile networks and proxies, so uploads stop stalling at 0%.
+  db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
 }
 
 // Sample data used in demo mode (before Firebase is configured).
@@ -148,6 +149,7 @@ const mapDocs = (snapshot) =>
 // in the browser when a student clicks Download.
 const CHUNK_BYTES = 600 * 1024;   // raw bytes per document (about 800 KB after base64, under Firestore's 1 MiB limit)
 const CHUNKS_PER_BATCH = 4;       // pieces written per batch request
+const PARALLEL_BATCHES = 3;       // batch requests sent at the same time (faster uploads)
 
 function bytesToBase64(bytes) {
   let binary = "";
@@ -164,20 +166,33 @@ function base64ToBytes(text) {
   return bytes;
 }
 
+// Rejects with a friendly message if a request takes longer than ms.
+function withTimeout(promise, ms, message) {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
 // Saves all pieces of one file version. Returns how many pieces were written.
 async function writeChunks(materialId, version, bytes, onProgress) {
   const total = Math.ceil(bytes.length / CHUNK_BYTES);
-  for (let start = 0; start < total; start += CHUNKS_PER_BATCH) {
-    const end = Math.min(start + CHUNKS_PER_BATCH, total);
-    const batch = writeBatch(db);
-    for (let i = start; i < end; i++) {
-      const piece = bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES);
-      batch.set(doc(db, "materialChunks", `${materialId}_${version}_${i}`), {
-        materialId, version, index: i, data: bytesToBase64(piece),
-      });
-    }
-    await batch.commit();
-    onProgress?.(end / total);
+  const starts = [];
+  for (let s = 0; s < total; s += CHUNKS_PER_BATCH) starts.push(s);
+  let written = 0;
+  for (let k = 0; k < starts.length; k += PARALLEL_BATCHES) {
+    await Promise.all(starts.slice(k, k + PARALLEL_BATCHES).map(async (start) => {
+      const end = Math.min(start + CHUNKS_PER_BATCH, total);
+      const batch = writeBatch(db);
+      for (let i = start; i < end; i++) {
+        const piece = bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES);
+        batch.set(doc(db, "materialChunks", `${materialId}_${version}_${i}`), {
+          materialId, version, index: i, data: bytesToBase64(piece),
+        });
+      }
+      await withTimeout(batch.commit(), 60000, "The upload stopped responding. Check your internet connection and try again.");
+      written += end - start;
+      onProgress?.(written / total);
+    }));
   }
   return total;
 }
@@ -265,6 +280,14 @@ const api = {
       await deleteChunks(materialRef.id).catch(() => {});
       throw err;
     }
+  },
+
+  // Saves the order of files in one category: the first file in the list gets sortOrder 0, and so on.
+  async saveFileOrder(list) {
+    requireConfig();
+    const batch = writeBatch(db);
+    list.forEach((m, i) => batch.update(doc(db, "materials", m.id), { sortOrder: i }));
+    await batch.commit();
   },
 
   async replaceMaterial({ material, file, onProgress }) {
@@ -568,13 +591,13 @@ async function renderSubject(id) {
     view.innerHTML = `
       <section class="subject-hero">
         <div class="container">
-          <a class="back-link" href="#subjects">← All subjects</a>
+          <a class="back-link" href="#subjects">← Back</a>
           <div class="subject-hero-main">
             <span class="subject-icon large" aria-hidden="true">${esc(subject.icon || "📘")}</span>
             <div>
               <span class="subject-code light">${esc(subject.code)}</span>
               <h1>${esc(subject.name)}</h1>
-              <p>${files.length} file(s) · CSE-AIE, AIE-A, 1st Year, 2nd Semester</p>
+              <p>${files.length} file(s)</p>
             </div>
           </div>
         </div>
@@ -582,7 +605,7 @@ async function renderSubject(id) {
       <section class="section">
         <div class="container">
           ${CATEGORIES.filter((c) => c.key !== "lab" || subject.hasLab !== false).map((c) => {
-            const list = files.filter((f) => f.category === c.key);
+            const list = orderFiles(files).filter((f) => f.category === c.key);
             return `
               <div class="card material-group">
                 <div class="material-group-head">
@@ -663,6 +686,12 @@ async function renderAdminSubjects() {
       : `<div class="state"><h4>No subjects yet</h4><button class="btn primary small" data-action="seed">Add sample subjects &amp; timetable</button></div>`}`;
 }
 
+// Files with a saved position come first, in that order. Files without one follow, oldest first,
+// so a newly uploaded file always lands at the bottom of its category.
+function orderFiles(list) {
+  return [...list].sort((a, b) => (a.sortOrder ?? 1e9) - (b.sortOrder ?? 1e9) || timeOf(a.uploadedAt) - timeOf(b.uploadedAt));
+}
+
 async function renderAdminFiles() {
   const subjects = await api.subjects();
   if (!subjects.length) {
@@ -689,20 +718,24 @@ async function renderAdminFiles() {
           <span>Category</span>
           <select name="category">${CATEGORIES.map((c) => `<option value="${c.key}">${c.label}</option>`).join("")}</select>
         </label>
-        <label class="grow"><span>File</span><input type="file" name="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx" required /></label>
+        <label class="grow"><span>Add files (tap again to add more)</span><input id="upload-picker" type="file" multiple accept="application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx" /></label>
       </div>
+      <div id="pending-list"></div>
       <div class="progress" id="upload-progress" hidden><span></span></div>
-      <div class="form-actions"><button class="btn primary small" type="submit">Upload file</button></div>
+      <p class="muted" id="upload-status"></p>
+      <div class="form-actions"><button class="btn primary small" type="submit">Upload all selected files</button></div>
     </form>
     <h3>Files for ${esc(subject.code)}</h3>
     ${CATEGORIES.map((c) => {
-      const list = state.files.filter((f) => f.category === c.key);
+      const list = orderFiles(state.files).filter((f) => f.category === c.key);
       return `
         <div class="admin-group">
           <h4>${c.icon} ${c.label} <span class="count">${list.length}</span></h4>
           ${list.length
-            ? `<ul class="admin-list">${list.map((m) => `
-                <li class="admin-item">
+            ? `<p class="muted drag-hint">Press and hold the ☰ handle, then drag a file up or down to change its order.</p>
+              <ul class="admin-list sortable" data-category="${c.key}">${list.map((m) => `
+                <li class="admin-item" data-id="${esc(m.id)}">
+                  <span class="drag-handle" title="Drag to reorder" aria-label="Drag to reorder">☰</span>
                   <div class="material-info">
                     <strong>${esc(m.fileName)}</strong>
                     <small>${esc(m.fileType)} · ${fmtSize(m.fileSize)} · ${fmtDate(m.uploadedAt)}</small>
@@ -719,6 +752,92 @@ async function renderAdminFiles() {
             : `<p class="muted">None uploaded yet.</p>`}
         </div>`;
     }).join("")}`;
+  renderPending();
+}
+
+// Drag-to-reorder for the admin file lists. Works with a mouse and with a finger on a phone.
+// Stops the phone's long-press menu (copy / select text) from cancelling a drag on the handle.
+document.addEventListener("contextmenu", (event) => {
+  if (event.target.closest(".drag-handle")) event.preventDefault();
+});
+
+// The dragged row follows the finger; a dashed gap (the placeholder) shows where it will land.
+let dragState = null;
+
+document.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest(".drag-handle");
+  if (!handle || dragState) return;
+  const li = handle.closest("li[data-id]");
+  if (!li) return;
+  const ul = li.parentElement;
+  const rect = li.getBoundingClientRect();
+  const placeholder = document.createElement("li");
+  placeholder.className = "drop-slot";
+  placeholder.style.height = `${rect.height}px`;
+  ul.insertBefore(placeholder, li.nextSibling);
+  dragState = { li, ul, placeholder, category: ul.dataset.category, startY: event.clientY, pointerId: event.pointerId };
+  li.classList.add("dragging");
+  handle.setPointerCapture?.(event.pointerId);
+  event.preventDefault();
+});
+
+document.addEventListener("pointermove", (event) => {
+  if (!dragState) return;
+  const { li, ul, placeholder } = dragState;
+  li.style.transform = `translateY(${event.clientY - dragState.startY}px)`;
+
+  // Scroll the page when the finger is near the top or bottom of the screen.
+  if (event.clientY < 90) window.scrollBy(0, -14);
+  else if (event.clientY > window.innerHeight - 90) window.scrollBy(0, 14);
+
+  // Find the first row whose middle is below the finger; the placeholder goes just above it.
+  const rows = [...ul.children].filter((el) => el !== li && el !== placeholder);
+  const beforeRow = rows.find((el) => {
+    const r = el.getBoundingClientRect();
+    return event.clientY < r.top + r.height / 2;
+  });
+  if (beforeRow) {
+    if (placeholder.nextElementSibling !== beforeRow) ul.insertBefore(placeholder, beforeRow);
+  } else if (ul.lastElementChild !== placeholder) {
+    ul.appendChild(placeholder);
+  }
+});
+
+async function finishDrag() {
+  if (!dragState) return;
+  const { li, ul, placeholder, category } = dragState;
+  dragState = null;
+  ul.insertBefore(li, placeholder);
+  placeholder.remove();
+  li.classList.remove("dragging");
+  li.style.transform = "";
+  const ids = [...ul.querySelectorAll("li[data-id]")].map((el) => el.dataset.id);
+  const current = orderFiles(state.files).filter((f) => f.category === category);
+  const ordered = ids.map((id) => current.find((f) => f.id === id)).filter(Boolean);
+  if (ordered.length !== current.length || ordered.every((f, i) => f.id === current[i].id)) return;
+  try {
+    await api.saveFileOrder(ordered);
+    toast("Order saved.");
+  } catch (err) {
+    toast(err.message || "Could not save the order.", "error");
+  }
+  refreshAdmin();
+}
+document.addEventListener("pointerup", finishDrag);
+document.addEventListener("pointercancel", finishDrag);
+
+// Files picked for upload but not yet sent. Picking again adds to this list.
+function renderPending() {
+  const el = $("#pending-list");
+  if (!el) return;
+  const files = state.pendingFiles || [];
+  el.innerHTML = files.length
+    ? `<ul class="admin-list">${files.map((f, i) => `
+        <li class="admin-item">
+          <div class="material-info"><strong>${esc(f.name)}</strong><small>${fmtSize(f.size)} · ready to upload</small></div>
+          <div class="row-actions"><button type="button" class="btn small danger" data-action="remove-pending" data-index="${i}">Remove</button></div>
+        </li>`).join("")}</ul>`
+    : `<p class="muted">No files selected yet.</p>`;
 }
 
 async function renderAdminCalendar() {
@@ -860,7 +979,7 @@ async function renderAllMaterials() {
     view.innerHTML = `
       <section class="subject-hero">
         <div class="container">
-          <a class="back-link" href="#home">← Home</a>
+          <a class="back-link" href="#home">← Back</a>
           <div class="subject-hero-main">
             <span class="subject-icon large" aria-hidden="true">📚</span>
             <div>
@@ -896,9 +1015,15 @@ const HOME_SECTIONS = ["home", "subjects", "announcements", "timetable", "calend
 // Set when the admin or a subject page is open, so the homepage reloads its data when you come back.
 let homeStale = false;
 
+// Where the visitor was on the home page when they left it, so Back can return to the same spot.
+let savedHomeScroll = null;
+
 function route() {
   const [page, arg] = (location.hash.replace(/^#/, "") || "home").split("/");
 
+  if (["subject", "admin", "all-materials"].includes(page) && !$("#view-home").hidden) {
+    savedHomeScroll = window.scrollY;
+  }
   if (page === "subject" || page === "admin") homeStale = true;
 
   if (page === "subject") return renderSubject(arg);
@@ -916,16 +1041,22 @@ function route() {
   }
 
   showView("home");
-  if (homeStale) {
-    homeStale = false;
-    loadHome();
-  }
+  const reload = homeStale;
+  homeStale = false;
+  // Going back to Subjects returns to the spot the visitor left; other links start at the section.
+  const restoreY = page === "subjects" ? savedHomeScroll : null;
+  if (page === "subjects") savedHomeScroll = null;
+  const ready = reload ? loadHome() : Promise.resolve();
   if (HOME_SECTIONS.includes(page)) {
-    requestAnimationFrame(() => {
+    ready.then(() => requestAnimationFrame(() => {
+      if (restoreY !== null) {
+        window.scrollTo({ top: restoreY, behavior: "instant" });
+        return;
+      }
       const target = page === "home" ? null : document.getElementById(page);
       if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
       else window.scrollTo({ top: 0 });
-    });
+    }));
   }
 }
 
@@ -1008,6 +1139,11 @@ document.addEventListener("click", async (event) => {
         state.editRowId = null;
         renderAdminShell();
         break;
+      case "remove-pending": {
+        state.pendingFiles.splice(Number(btn.dataset.index), 1);
+        renderPending();
+        break;
+      }
       case "delete-calendar-file":
         if (confirm("Delete the academic calendar file?")) {
           await api.deleteCalendarFile();
@@ -1096,17 +1232,39 @@ document.addEventListener("submit", async (event) => {
         break;
       case "form-upload": {
         const subject = (await api.subjects()).find((s) => s.id === d.subject);
-        const file = form.elements.file.files[0];
+        const files = [...(state.pendingFiles || [])];
+        if (!files.length) {
+          toast("Choose at least one file first.", "error");
+          break;
+        }
         const bar = $("#upload-progress");
+        const status = $("#upload-status");
         bar.hidden = false;
-        await api.addMaterial({
-          subject,
-          category: d.category,
-          file,
-          onProgress: (p) => (bar.firstElementChild.style.width = `${Math.round(p * 100)}%`),
-        });
+        let uploaded = 0;
+        const failed = [];
+        const failures = [];
+        for (const [i, file] of files.entries()) {
+          status.textContent = `Uploading ${i + 1} of ${files.length}: ${file.name}. Keep this page open until it finishes.`;
+          bar.firstElementChild.style.width = "0%";
+          try {
+            await api.addMaterial({
+              subject,
+              category: d.category,
+              file,
+              onProgress: (p) => (bar.firstElementChild.style.width = `${Math.round(p * 100)}%`),
+            });
+            uploaded++;
+          } catch (err) {
+            failed.push(file);
+            failures.push(`${file.name} (${err.message})`);
+          }
+        }
         state.fileSubjectId = d.subject;
-        toast(`Uploaded ${file.name}.`);
+        state.pendingFiles = failed; // keep only the files that failed, so they can be retried
+        bar.hidden = true;
+        status.textContent = "";
+        if (failures.length) toast(`${uploaded} uploaded. Failed: ${failures.join("; ")}`, "error");
+        else toast(`Uploaded ${uploaded} file(s).`);
         refreshAdmin();
         break;
       }
@@ -1161,7 +1319,16 @@ document.addEventListener("change", async (event) => {
   const el = event.target;
   if (el.id === "file-subject") {
     state.fileSubjectId = el.value;
+    state.pendingFiles = [];
     return renderAdminShell();
+  }
+  if (el.id === "upload-picker") {
+    const picked = Array.from(el.files || []);
+    el.value = "";
+    const current = state.pendingFiles || [];
+    const fresh = picked.filter((f) => !current.some((c) => c.name === f.name && c.size === f.size));
+    state.pendingFiles = [...current, ...fresh];
+    return renderPending();
   }
   if (el.dataset.replace) {
     const file = el.files[0];

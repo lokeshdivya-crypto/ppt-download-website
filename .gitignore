@@ -6,3 +6,6 @@ dist
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
+
+# Firebase local cache
+.firebase/

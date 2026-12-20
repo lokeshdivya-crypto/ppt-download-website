@@ -56,10 +56,11 @@ code { background: var(--sky); padding: 1px 6px; border-radius: 6px; }
 .brand { display: flex; align-items: center; gap: 12px; color: #fff; }
 .brand:hover { text-decoration: none; }
 .brand-mark {
-  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
-  background: linear-gradient(135deg, var(--blue-600), var(--cyan));
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; overflow: hidden; flex-shrink: 0;
+  background: #0a0f1f;
   box-shadow: 0 0 18px rgba(34, 211, 238, 0.45);
 }
+.brand-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
 .brand-text strong { font-size: 1.05rem; letter-spacing: 0.08em; }
 .brand-text small { color: #a9c6ff; font-size: 0.78rem; }
@@ -94,6 +95,11 @@ code { background: var(--sky); padding: 1px 6px; border-radius: 6px; }
 .password-field input { width: 100%; padding-right: 64px; }
 .password-toggle { position: absolute; right: 8px; background: transparent; border: 0; color: var(--blue-600); font-weight: 600; cursor: pointer; padding: 6px 8px; font-size: 0.9rem; }
 .footer-quote { font-size: 0.9rem; font-style: italic; margin: 0; }
+.drag-handle { flex-shrink: 0; width: 44px; height: 48px; display: grid; place-items: center; font-size: 1.5rem; color: var(--muted, #64748b); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 10px; background: #f1f7ff; }
+.drag-handle:hover { background: var(--sky, #e0f2fe); color: var(--blue-600); }
+.admin-item.dragging { position: relative; z-index: 5; background: #fff; box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22); opacity: 0.95; transition: none; }
+.drop-slot { list-style: none; border: 2px dashed #7dbbff; border-radius: 14px; background: #f0f7ff; margin: 6px 0; }
+.drag-hint { font-size: 0.85rem; margin: 4px 0 8px; }
 .about-intro { max-width: 720px; margin: 0 auto 32px; text-align: center; font-size: 1.1rem; line-height: 1.7; color: var(--muted, #475569); }
 .about-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 20px; }
 .about-feature { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 22px; }
@@ -180,10 +186,12 @@ code { background: var(--sky); padding: 1px 6px; border-radius: 6px; }
 .subject-card .btn { margin-top: auto; align-self: stretch; }
 
 .subject-icon {
-  display: grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; font-size: 1.7rem;
+  display: grid; place-items: center; min-width: 54px; height: 54px; padding: 0 12px; box-sizing: border-box;
+  border-radius: 16px; font-size: 1.2rem; font-weight: 700; line-height: 1; white-space: nowrap; letter-spacing: 0.02em;
+  max-width: 100%; overflow: hidden; color: #0b2f6b;
   background: linear-gradient(135deg, #e3efff, #d1f5ff);
 }
-.subject-icon.large { width: 76px; height: 76px; font-size: 2.3rem; background: rgba(255, 255, 255, 0.14); }
+.subject-icon.large { min-width: 76px; height: 76px; font-size: 1.6rem; color: #fff; background: rgba(255, 255, 255, 0.16); }
 .subject-icon.small { width: 40px; height: 40px; font-size: 1.2rem; border-radius: 12px; flex-shrink: 0; }
 
 /* ---------- Announcements ---------- */
@@ -339,8 +347,15 @@ code { background: var(--sky); padding: 1px 6px; border-radius: 6px; }
   .timetable td::before { content: attr(data-label); font-weight: 700; color: var(--muted); text-align: left; }
   .timetable td.day-cell { font-size: 1.05rem; color: var(--blue-600); }
   .timetable td.day-cell::before { content: none; }
-  .material-row { flex-wrap: wrap; }
-  .material-row .btn { width: 100%; }
+  .admin-page, .admin-panel, .card-inset { max-width: 100%; min-width: 0; box-sizing: border-box; }
+  .form-row { flex-direction: column; align-items: stretch; }
+  .form-row > label, .form-row > label.grow, .form-row > label.icon-field { flex: none; width: 100%; min-width: 0; }
+  .form-row input, .form-row select, .form-row textarea { width: 100%; box-sizing: border-box; }
+  .form-actions .btn { width: 100%; }
+  .material-row { flex-wrap: wrap; align-items: flex-start; }
+  .material-row .material-info { flex: 1 1 calc(100% - 70px); }
+  .material-row .row-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .material-row .row-actions .btn { width: 100%; }
   .subject-hero-main { align-items: flex-start; }
   .admin-table thead { display: none; }
   .admin-table, .admin-table tbody, .admin-table tr, .admin-table td { display: block; width: 100%; }

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://aie-a-section-portal.web.app/sitemap.xml
