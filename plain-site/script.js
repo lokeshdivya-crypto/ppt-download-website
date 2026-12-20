@@ -104,6 +104,8 @@ const fmtSize = (bytes) => (!bytes ? "" : bytes < 1024 * 1024 ? `${(bytes / 1024
 const extOf = (name = "") => { const i = name.lastIndexOf("."); return i >= 0 ? name.slice(i).toLowerCase() : ""; };
 const fileTypeOf = (name) => extOf(name).slice(1).toUpperCase();
 const timeOf = (d) => (d ? new Date(d).getTime() : 0);
+// Home page "Recent Materials" only shows files uploaded within this window. Subject pages still show every file.
+const RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const requireConfig = () => { if (!CONFIGURED) throw new Error("Firebase is not configured yet. Fill in script.js first."); };
 
 function friendlyError(err) {
@@ -599,7 +601,7 @@ function renderCalendarFile(file) {
 function renderRecent(list) {
   $("#recent-list").innerHTML = list.length
     ? `<ul class="material-list">${list.map((m) => materialRow(m, true)).join("")}</ul>`
-    : `<div class="state"><h4>No files uploaded yet</h4><p>PPTs and PDFs will appear here once uploaded.</p></div>`;
+    : `<div class="state"><h4>No files uploaded yet</h4><p>Files uploaded in the last 24 hours will appear here.</p></div>`;
 }
 
 async function loadHome() {
@@ -609,7 +611,7 @@ async function loadHome() {
     ["#links-list", () => api.links(), renderLinks],
     ["#timetable-file", () => api.timetableFile(), renderTimetableFile],
     ["#calendar-file", () => api.calendarFile(), renderCalendarFile],
-    ["#recent-list", () => api.materials().then((m) => m.slice(0, 10)), renderRecent],
+    ["#recent-list", () => api.materials().then((m) => m.filter((x) => timeOf(x.uploadedAt) >= Date.now() - RECENT_WINDOW_MS).slice(0, 10)), renderRecent],
   ];
   await Promise.all(jobs.map(async ([selector, load, render]) => {
     const el = $(selector);
